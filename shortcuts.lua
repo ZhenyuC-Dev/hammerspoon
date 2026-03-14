@@ -1,26 +1,36 @@
 -- shortcuts.lua
--- Loads all app-specific watchers from app_watchers/
+-- Global keyboard shortcuts
 
-local watchers = {
-    require("app_watchers.things"),
-}
+local util = require("util")
 
--- Build a lookup table by app name
-local watcherMap = {}
-for _, w in ipairs(watchers) do
-    watcherMap[w.appName] = w
-end
-
-local appWatcher = hs.application.watcher.new(function(appName, eventType, appObject)
-    if eventType == hs.application.watcher.activated then
-        -- Deactivate all, then activate the matching one
-        for _, w in ipairs(watchers) do
-            w.onDeactivated()
-        end
-        if watcherMap[appName] then
-            watcherMap[appName].onActivated()
-        end
-    end
+-- ctrl+cmd+r: Reload Hammerspoon config
+hs.hotkey.bind({"ctrl", "cmd"}, "r", function()
+    hs.reload()
 end)
 
-appWatcher:start()
+util.showNotification("Hammerspoon reload complete")
+
+-- alt+t: Open Things 3 and enter search mode (cmd+f) once ready
+hs.hotkey.bind({'alt'}, 't', function()
+    local bundleID = "com.culturedcode.ThingsMac"
+    local app = hs.application.get(bundleID)
+
+    if app and app:isFrontmost() then
+        -- Already in front, just trigger search
+        hs.eventtap.keyStroke({'cmd'}, 'f', 0, app)
+    else
+        -- Launch or bring to front, then wait until it's ready
+        hs.application.launchOrFocusByBundleID(bundleID)
+        hs.timer.waitUntil(
+            function()
+                local a = hs.application.get(bundleID)
+                return a ~= nil and a:isFrontmost()
+            end,
+            function()
+                local a = hs.application.get(bundleID)
+                hs.eventtap.keyStroke({'cmd'}, 'f', 0, a)
+            end,
+            0.1  -- check every 100ms
+        )
+    end
+end)
