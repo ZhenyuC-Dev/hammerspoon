@@ -30,8 +30,9 @@
 --   quarter-bottom-right + up    → half-right
 --   quarter-bottom-right + right/down → (nothing)
 --
--- When the window is not in a known snapped position the old chord behaviour
--- is preserved (horizontal first, then optional vertical to make a quarter).
+-- When the window is not in a known snapped position:
+--   left/right → snap to half-left / half-right
+--   up/down    → (no-op, no half-top/half-bottom positions exist)
 
 -- ── Positions ────────────────────────────────────────────────────────────────
 
@@ -104,6 +105,23 @@ local function detectPosition(win)
     return nil
 end
 
+-- Detect the tile shape of a window based on size alone (ignores x/y position).
+-- Returns "half", "quarter-top", "quarter-bottom", or nil.
+local function detectShape(win)
+    local screen = win:screen():frame()
+    local f = win:frame()
+    local isHalfW = snapEqual(f.w, screen.w * 0.5)
+    local isHalfH = snapEqual(f.h, screen.h * 0.5)
+    local isFullH = snapEqual(f.h, screen.h)
+
+    if isHalfW and isFullH  then return "half" end
+    if isHalfW and isHalfH then
+        local topEdge = snapEqual(f.y, screen.y)
+        return topEdge and "quarter-top" or "quarter-bottom"
+    end
+    return nil
+end
+
 -- Apply a named position to the focused window.
 local function applyPosition(win, name)
     local pos = POSITIONS[name]
@@ -133,29 +151,26 @@ local function handleDirection(direction)
         return
     end
 
-    -- Unsnapped window: legacy chord behaviour
-    if direction == "left" or direction == "right" then
-        if chordTimer then chordTimer:stop() end
-        lastDir = direction
-        chordTimer = hs.timer.doAfter(CHORD_TIMEOUT, function()
-            applyAbsolute(win, lastDir)
-            lastDir = nil
-        end)
-    else
-        -- vertical
-        if lastDir == "left" or lastDir == "right" then
-            if chordTimer then chordTimer:stop() end
-            local h = lastDir
-            lastDir = nil
-            local name = (h == "left" and "quarter-top-left" or "quarter-top-right")
-            if direction == "down" then
-                name = (h == "left" and "quarter-bottom-left" or "quarter-bottom-right")
-            end
-            applyPosition(win, name)
-        else
-            applyAbsolute(win, direction)
+    -- Correctly-sized but off-edge: snap to the matching edge position
+    local shape = detectShape(win)
+    if shape and (direction == "left" or direction == "right") then
+        if shape == "half" then
+            applyPosition(win, direction == "left" and "half-left" or "half-right")
+        elseif shape == "quarter-top" then
+            applyPosition(win, direction == "left" and "quarter-top-left" or "quarter-top-right")
+        elseif shape == "quarter-bottom" then
+            applyPosition(win, direction == "left" and "quarter-bottom-left" or "quarter-bottom-right")
         end
+        return
     end
+
+    -- Arbitrary window: snap to the nearest half on left/right
+    if direction == "left" then
+        applyPosition(win, "half-left")
+    elseif direction == "right" then
+        applyPosition(win, "half-right")
+    end
+    -- up/down on an arbitrary window: no-op (no half-top/half-bottom positions)
 end
 
 -- ── Keybindings ───────────────────────────────────────────────────────────────
